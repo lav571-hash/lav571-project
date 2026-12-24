@@ -341,10 +341,7 @@ void main() {
       movementRange: 5,
       baseAccuracy: 65,
       weapon: kWeaponCatalog['pistol_mk1']!,
-      consumableIds: const [
-        GameConfig.fragGrenadeId,
-        GameConfig.combatStimId,
-      ],
+      consumableIds: const [GameConfig.fragGrenadeId, GameConfig.combatStimId],
     );
     final enemy = TacticalUnit(
       id: 'e1',
@@ -440,5 +437,106 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(medic.canFieldHeal, isTrue);
+  });
+
+  testWidgets('battlefield art renders every unit type, overlay and effect', (
+    tester,
+  ) async {
+    final map = TacticalMap(width: 10, height: 7);
+    map.setTile(const GridPos(4, 1), TileType.wall);
+    map.setTile(const GridPos(4, 2), TileType.wall);
+    map.setTile(const GridPos(5, 4), TileType.crate);
+
+    final rng = _ZeroRandom();
+    final grenadier = TacticalUnit(
+      id: 'p1',
+      team: Team.player,
+      displayName: 'Grenadier',
+      maxHp: 100,
+      currentHp: 40,
+      position: const GridPos(1, 3),
+      movementRange: 5,
+      baseAccuracy: 65,
+      weapon: kWeaponCatalog['rifle_mk1']!,
+      consumableIds: const [GameConfig.fragGrenadeId],
+    )..stimTurnsLeft = 1;
+    final turret = TacticalUnit(
+      id: 'turret',
+      team: Team.player,
+      displayName: 'Turret',
+      maxHp: 28,
+      position: const GridPos(1, 5),
+      movementRange: 0,
+      baseAccuracy: 62,
+      weapon: kWeaponCatalog['turret_mk1']!,
+      isTurret: true,
+    );
+    final hackedDroid = TacticalUnit(
+      id: 'hacked',
+      team: Team.player,
+      displayName: 'Hacked droid',
+      maxHp: 55,
+      position: const GridPos(2, 1),
+      movementRange: 4,
+      baseAccuracy: 54,
+      weapon: kWeaponCatalog['pistol_mk1']!,
+      enemyFactionId: EnemyFactionId.nexusRobotics,
+    )..isHacked = true;
+    TacticalUnit enemy(String id, EnemyFactionId faction, GridPos pos) =>
+        TacticalUnit(
+          id: id,
+          team: Team.enemy,
+          displayName: id,
+          maxHp: 60,
+          position: pos,
+          movementRange: 0,
+          baseAccuracy: 10,
+          weapon: kWeaponCatalog['pistol_mk1']!,
+          enemyFactionId: faction,
+        );
+    final pmc = enemy('pmc', EnemyFactionId.titanDynamics, const GridPos(5, 3));
+    final droid = enemy(
+      'droid',
+      EnemyFactionId.nexusRobotics,
+      const GridPos(6, 2),
+    );
+    final mutant = enemy(
+      'mutant',
+      EnemyFactionId.chimeraLabs,
+      const GridPos(6, 3),
+    )..suppressedTurns = 1;
+
+    final controller = BattleController(
+      map: map,
+      units: [grenadier, turret, hackedDroid, pmc, droid, mutant],
+      combatResolver: CombatResolver(random: rng),
+      ai: SimpleAi(
+        random: rng,
+        combatResolver: CombatResolver(random: rng),
+      ),
+      random: rng,
+    );
+    controller.selectUnit(grenadier.id);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TacticalScreen(controller: controller, mission: _mission()),
+      ),
+    );
+    await _pumpFrames(tester);
+
+    // Aim mode overlay, then a blast with damage numbers and a death.
+    controller.setAimMode(TacticalAimMode.grenade);
+    await _pumpFrames(tester, times: 2);
+    expect(controller.throwGrenadeAt(const GridPos(6, 3)), isTrue);
+    await _pumpFrames(tester, times: 3);
+
+    // Enemy turn: tracers, movement and further HP changes.
+    await tester.tap(find.text('ЗАКОНЧИТЬ ХОД'));
+    await _pumpFrames(tester, times: 12);
+
+    expect(tester.takeException(), isNull);
+    expect(controller.takeBlastCues(), isEmpty);
+    expect(controller.takeShotCues(), isEmpty);
   });
 }
