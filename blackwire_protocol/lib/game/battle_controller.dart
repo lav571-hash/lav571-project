@@ -29,6 +29,21 @@ class CombatLogEntry {
   const CombatLogEntry(this.text);
 }
 
+/// A resolved shot, queued for the renderer to draw as a tracer.
+class ShotCue {
+  final GridPos from;
+  final GridPos to;
+  final Team shooterTeam;
+  final bool hit;
+
+  const ShotCue({
+    required this.from,
+    required this.to,
+    required this.shooterTeam,
+    required this.hit,
+  });
+}
+
 /// Orchestrates a single tactical battle: turn order, movement, combat,
 /// fog of war, panic/morale checks and win/loss detection. Pure Dart -
 /// independent of Flame/UI, which makes it straightforward to unit test.
@@ -51,6 +66,12 @@ class BattleController {
   /// it isn't immediately wiped out by the end-of-turn flag reset.
   final List<TacticalUnit> _pendingPanicResolutions = [];
 
+  /// Visual cues produced by game events and drained by the renderer. Kept
+  /// bounded so a battle simulated without a renderer cannot grow them.
+  final List<ShotCue> _shotCues = [];
+  final List<GridPos> _blastCues = [];
+  static const int _maxQueuedCues = 32;
+
   BattleController({
     required this.map,
     required this.units,
@@ -60,7 +81,46 @@ class BattleController {
   }) : combatResolver = combatResolver ?? CombatResolver(),
        ai = ai ?? SimpleAi(),
        random = random ?? Random() {
+    this.combatResolver.onAttackResolved = _recordShot;
+    if (!identical(this.ai.combatResolver, this.combatResolver)) {
+      this.ai.combatResolver.onAttackResolved = _recordShot;
+    }
     _recomputeVisibility();
+  }
+
+  void _recordShot(
+    TacticalUnit shooter,
+    TacticalUnit target,
+    AttackResult result,
+  ) {
+    _enqueue(
+      _shotCues,
+      ShotCue(
+        from: shooter.position,
+        to: target.position,
+        shooterTeam: shooter.team,
+        hit: result.hit,
+      ),
+    );
+  }
+
+  void _enqueue<T>(List<T> queue, T cue) {
+    queue.add(cue);
+    if (queue.length > _maxQueuedCues) queue.removeAt(0);
+  }
+
+  /// Returns and clears the shots resolved since the last call.
+  List<ShotCue> takeShotCues() {
+    final cues = List<ShotCue>.of(_shotCues);
+    _shotCues.clear();
+    return cues;
+  }
+
+  /// Returns and clears the grenade blast centres since the last call.
+  List<GridPos> takeBlastCues() {
+    final cues = List<GridPos>.of(_blastCues);
+    _blastCues.clear();
+    return cues;
   }
 
   List<TacticalUnit> get playerUnits =>
@@ -182,6 +242,7 @@ class BattleController {
     final options = movementOptionsForSelected();
     if (!options.containsKey(target)) return false;
     unit.position = target;
+    unit.lastMovePath = options[target]!;
     unit.hasMoved = true;
     _recomputeVisibility();
     log.add(
@@ -505,10 +566,7 @@ class BattleController {
     if (target == null) return false;
 
     final healed =
-        (target.currentHp + GameConfig.fieldHealAmount).clamp(
-          0,
-          target.maxHp,
-        ) -
+        (target.currentHp + GameConfig.fieldHealAmount).clamp(0, target.maxHp) -
         target.currentHp;
     target.currentHp += healed;
     unit.hasActed = true;
@@ -594,6 +652,7 @@ class BattleController {
         '${unit.displayName} бросает гранату на ${center.x},${center.y}.',
       ),
     );
+    _enqueue(_blastCues, center);
 
     for (final caught in unitsInBlast(unit, center)) {
       caught.applyDamage(damage);
@@ -664,6 +723,7 @@ class BattleController {
       if (!enemy.isAlive) continue;
       final result = ai.takeTurn(map, enemy, units);
       if (result.movePath != null && result.movePath!.isNotEmpty) {
+        enemy.lastMovePath = result.movePath!;
         log.add(
           CombatLogEntry(
             '${enemy.displayName} перемещается на ${enemy.position.x},${enemy.position.y}.',
@@ -861,6 +921,7 @@ class BattleController {
         unit.hasActed = true;
         if (bestTile != null) {
           unit.position = bestTile;
+          unit.lastMovePath = reachable[bestTile]!;
           log.add(
             CombatLogEntry('${unit.displayName} в панике отступает в укрытие.'),
           );

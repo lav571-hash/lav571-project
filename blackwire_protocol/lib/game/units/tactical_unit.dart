@@ -49,6 +49,11 @@ class TacticalUnit {
   /// Remaining turns of the combat stim's movement/accuracy boost.
   int stimTurnsLeft = 0;
 
+  /// Route of this unit's most recent move, ending on [position]. Used by
+  /// the renderer to walk the sprite along the path instead of through
+  /// walls.
+  List<GridPos> lastMovePath = const [];
+
   /// Per-mission combat tallies, used after the battle to grow the
   /// underlying soldier's stats through practice (see
   /// `GameStateNotifier.resolveMission`). Meaningless for enemy units.
@@ -97,7 +102,9 @@ class TacticalUnit {
   /// True when this unit knows [skillId] and has not spent it yet. Turrets
   /// are autonomous and never carry signature skills.
   bool hasSignatureAvailable(String skillId) =>
-      !isTurret && skillIds.contains(skillId) && !usedSignatures.contains(skillId);
+      !isTurret &&
+      skillIds.contains(skillId) &&
+      !usedSignatures.contains(skillId);
 
   void spendSignature(String skillId) => usedSignatures.add(skillId);
 
@@ -108,8 +115,7 @@ class TacticalUnit {
       !usedSignatures.contains(abilityId);
 
   bool get canThrowGrenade => hasConsumable(GameConfig.fragGrenadeId);
-  bool get canUseStim =>
-      hasConsumable(GameConfig.combatStimId) && !isStimmed;
+  bool get canUseStim => hasConsumable(GameConfig.combatStimId) && !isStimmed;
 
   bool get canHack => hasSignatureAvailable(GameConfig.hackSkillId);
   bool get canDeployTurret => hasSignatureAvailable(GameConfig.turretSkillId);

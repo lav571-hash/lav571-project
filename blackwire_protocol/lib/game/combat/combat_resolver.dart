@@ -25,8 +25,18 @@ class AttackResult {
   });
 }
 
+typedef AttackObserver = void Function(
+  TacticalUnit shooter,
+  TacticalUnit target,
+  AttackResult result,
+);
+
 class CombatResolver {
   final Random random;
+
+  /// Notified after every resolved attack, whoever fired it.
+  AttackObserver? onAttackResolved;
+
   CombatResolver({Random? random}) : random = random ?? Random();
 
   /// Determines the cover level a [target] benefits from when attacked by a
@@ -138,7 +148,7 @@ class CombatResolver {
         shooter.kills++;
       }
     }
-    return AttackResult(
+    final result = AttackResult(
       hit: hit,
       damage: damage,
       hitChance: hitChance,
@@ -146,5 +156,7 @@ class CombatResolver {
       targetKilled: hit && !target.isAlive,
       wasCrit: wasCrit,
     );
+    onAttackResolved?.call(shooter, target, result);
+    return result;
   }
 }
